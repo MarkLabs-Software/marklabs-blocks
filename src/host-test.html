@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>marklabs-blocks host test</title>
+<style>
+body { margin: 0; font: 14px system-ui, sans-serif; display: flex; height: 100vh; }
+#side { width: 320px; padding: 8px; overflow: auto; border-right: 1px solid #ccc; }
+#frame { border: 0; width: 482px; height: 412px; }
+pre { white-space: pre-wrap; font-size: 11px; }
+</style>
+</head>
+<body>
+<div id="side">
+  <p>Status: <b id="status">starting</b></p>
+  <button id="load" type="button">Load fixture</button>
+  <button id="start" type="button">Start</button>
+  <button id="stop" type="button">Stop</button>
+  <button id="vi" type="button">setLocale vi</button>
+  <pre id="log"></pre>
+</div>
+<div id="stage"></div>
+<script type="module" src="./host-test.js"></script>
+</body>
+</html>

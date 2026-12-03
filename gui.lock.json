@@ -1,0 +1,8 @@
+{
+  "name": "@scratch/scratch-gui-standalone",
+  "version": "15.4.0",
+  "integrity": "sha512-FKdUAwIbw3LQBAEhxAwXyOfWZLSiSQ6bSvvkko+CtM4GEVgNGDzwL5QkCsT/q7O/kBAGUv6fvk5sVDc6LTeyBA==",
+  "tarball": "https://registry.npmjs.org/@scratch/scratch-gui-standalone/-/scratch-gui-standalone-15.4.0.tgz",
+  "upstreamSource": "https://github.com/scratchfoundation/scratch-editor/tree/v15.4.0",
+  "license": "AGPL-3.0-only"
+}

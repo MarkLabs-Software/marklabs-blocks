@@ -1,0 +1,64 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+
+      # The tarball cache only saves the download; fetch-gui re-verifies the sha512 from
+      # gui.lock.json on every run and fails on mismatch.
+      - uses: actions/cache@v4
+        with:
+          path: vendor/*.tgz
+          key: gui-tgz-${{ hashFiles('gui.lock.json') }}
+      - name: Fetch upstream GUI + verify integrity
+        run: npm run fetch-gui
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build (size limits)
+        run: npm run build
+      - name: Production build must not trust localhost
+        run: |
+          ! grep -q localhost dist/config.js
+          ! grep -q localhost dist/_headers
+          test ! -e dist/host-test.html
+
+      - name: Dev build for e2e
+        run: npm run build:dev
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '0'
+      - name: Playwright
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

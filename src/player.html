@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>MarkLabs Blocks</title>
+<link rel="stylesheet" href="/player.css">
+</head>
+<body>
+<div id="app"></div>
+<!-- Order matters: the guard wraps network APIs before the GUI bundle runs. -->
+<script src="/guard.js"></script>
+<script src="/%GUI_BUNDLE%"></script>
+<script type="module" src="/player.js"></script>
+</body>
+</html>

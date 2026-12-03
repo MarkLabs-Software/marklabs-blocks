@@ -1,0 +1,10 @@
+{
+  "comment": "Parent origins allowed to embed the player and talk to the bridge. Exact origins only. 'dev' entries are added by `npm run build:dev` and never by the production build.",
+  "production": [
+    "https://learn-web-dsc.pages.dev",
+    "https://main.learn-web-dsc.pages.dev"
+  ],
+  "dev": [
+    "http://localhost:5173"
+  ]
+}

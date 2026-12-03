@@ -1,0 +1,37 @@
+marklabs-blocks
+Copyright (C) 2026 MarkLabs
+
+This program is free software: you can redistribute it and/or modify it under the terms
+of the GNU Affero General Public License version 3 (see LICENSE).
+
+-----------------------------------------------------------------------------------------
+Third-party software
+-----------------------------------------------------------------------------------------
+
+This deployment includes, unmodified, the prebuilt distribution of
+@scratch/scratch-gui-standalone 15.4.0 (Scratch GUI), copyright the Scratch Foundation and
+the Massachusetts Institute of Technology, licensed under the GNU Affero General Public
+License v3.0 only (AGPL-3.0-only).
+  Source:    https://github.com/scratchfoundation/scratch-editor/tree/v15.4.0
+  Package:   https://www.npmjs.com/package/@scratch/scratch-gui-standalone/v/15.4.0
+  Integrity: see gui.lock.json
+
+The bundle also contains other Scratch Foundation packages from the scratch-editor
+monorepo (scratch-vm, scratch-render, scratch-svg-renderer, scratch-paint, scratch-storage,
+scratch-blocks, scratch-l10n, scratch-audio and others). Some of these were historically
+released under the BSD 3-Clause license (scratch-blocks under Apache-2.0); each keeps the
+license stated in its own LICENSE file at the tag above. Notices for the third-party
+libraries bundled by upstream are reproduced in scratch-gui-standalone.js.LICENSE.txt
+and extension-worker.js.LICENSE.txt, which are shipped next to the bundle.
+
+-----------------------------------------------------------------------------------------
+Trademarks and affiliation
+-----------------------------------------------------------------------------------------
+
+Scratch is a project of the Scratch Foundation. The Scratch trademarks, including the
+Scratch name, logo, the Scratch Cat, Gobo, Pico, Nano, Tera and Giga graphics, are property
+of the Scratch Foundation (see UPSTREAM-TRADEMARK in the upstream package).
+
+MarkLabs and MarkLabs Blocks are not affiliated with, sponsored by or endorsed by the
+Scratch Foundation or MIT. "Scratch 3 compatible" only describes the .sb3 file format the
+player opens. MarkLabs does not use the Scratch marks as product branding.

@@ -1,0 +1,11 @@
+.devin/
+.devin-*.md
+node_modules/
+dist/
+vendor/
+.npm-cache/
+*.tgz
+shots/
+.DS_Store
+test-results/
+playwright-report/
