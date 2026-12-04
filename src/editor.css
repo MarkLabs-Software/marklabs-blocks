@@ -1,0 +1,52 @@
+html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+body {
+    display: flex;
+    flex-direction: column;
+}
+
+#app {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+#mlb-footer {
+    flex: 0 0 auto;
+    padding: 3px 8px;
+    font: 12px/16px system-ui, sans-serif;
+    color: #575e75;
+    background: #e9f1fc;
+    border-top: 1px solid #d9e3f2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#mlb-footer a {
+    color: #255fb8;
+    margin-left: 4px;
+}
+
+/* Library entry points (ADR-21). Every "add" action menu (sprite, backdrop, costume, sound)
+   lists [upload, surprise, paint|record, library]; surprise and library pick Scratch
+   Foundation media. The editor also drops the library modals (policy.js), so this only
+   removes buttons that would do nothing. */
+ul[class*="action-menu_more-buttons_"] > li:nth-child(2),
+ul[class*="action-menu_more-buttons_"] > li:nth-child(4) {
+    display: none;
+}
+
+/* Extension library: only the extensions in EDITOR_LIBRARY_EXTENSIONS stay visible
+   (pen, music, makeymakey); the others need a server, the camera or Scratch Link. */
+[class*="library-item_library-item-extension_"]:has(img[src*="/microbit."], img[src*="/ev3."], img[src*="/wedo."],
+    img[src*="/boost."], img[src*="/gdxfor."], img[src*="/faceSensing."], img[src*="/video-sensing."],
+    img[src*="/text2speech."], img[src*="/translate."]) {
+    display: none;
+}

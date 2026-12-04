@@ -45,6 +45,8 @@ jobs:
           ! grep -q localhost dist/config.js
           ! grep -q localhost dist/_headers
           test ! -e dist/host-test.html
+          grep -q 'DEV_BUILD = false' dist/config.js
+          grep -q "tree/$GITHUB_SHA\"" dist/editor.html
 
       - name: Dev build for e2e
         run: npm run build:dev

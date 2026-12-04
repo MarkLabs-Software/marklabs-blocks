@@ -1,4 +1,5 @@
-// Minimal zip writer (deflate) and the fixture project used by host-test.html and e2e.
+// Minimal zip writer (deflate) and reader, .sb3 checks, and the fixture project used by
+// host-test.html and e2e.
 // Same project as marklabs-spikes/scratch-editor/make_sb3.py: stage + sprite "Mi",
 // when flag clicked -> forever { move 10 steps; if on edge, bounce }.
 import {createHash} from 'node:crypto';
@@ -50,6 +51,67 @@ export const zip = files => {
     end.writeUInt32LE(cd.length, 12);
     end.writeUInt32LE(offset, 16);
     return Buffer.concat([...locals, cd, end]);
+};
+
+/**
+ * Minimal zip reader (stored + deflate, via the central directory) for tests: reads what
+ * `zip()` and the VM's JSZip (`saveProjectSb3`) write. Checks every CRC.
+ * @param {Uint8Array} input
+ * @returns {Map<string, Buffer>}
+ */
+export const unzip = input => {
+    const buf = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 0xffff); i--) {
+        if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('not a zip: no end of central directory');
+    const count = buf.readUInt16LE(eocd + 10);
+    let p = buf.readUInt32LE(eocd + 16);
+    const files = new Map();
+    for (let n = 0; n < count; n++) {
+        if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('bad central directory entry');
+        const method = buf.readUInt16LE(p + 10);
+        const crc = buf.readUInt32LE(p + 16);
+        const compSize = buf.readUInt32LE(p + 20);
+        const nameLen = buf.readUInt16LE(p + 28);
+        const extraLen = buf.readUInt16LE(p + 30);
+        const commentLen = buf.readUInt16LE(p + 32);
+        const local = buf.readUInt32LE(p + 42);
+        const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
+        if (buf.readUInt32LE(local) !== 0x04034b50) throw new Error(`bad local header for ${name}`);
+        const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+        const raw = buf.subarray(start, start + compSize);
+        let data;
+        if (method === 0) data = Buffer.from(raw);
+        else if (method === 8) data = zlib.inflateRawSync(raw);
+        else throw new Error(`${name}: unsupported compression method ${method}`);
+        if (zlib.crc32(data) !== crc) throw new Error(`${name}: CRC mismatch`);
+        files.set(name, data);
+        p += 46 + nameLen + extraLen + commentLen;
+    }
+    return files;
+};
+
+/**
+ * Structural checks of an .sb3 (a subset of the spike's verify_sb3.py): project.json parses,
+ * has a stage, and every costume/sound file is present with an md5 matching its name.
+ * @param {Map<string, Buffer>} files result of unzip()
+ * @returns {{project: any, problems: string[]}}
+ */
+export const checkSb3 = files => {
+    const problems = [];
+    if (!files.has('project.json')) return {project: null, problems: ['project.json missing']};
+    const project = JSON.parse(files.get('project.json').toString('utf8'));
+    if (!Array.isArray(project.targets) || project.targets.filter(t => t.isStage).length !== 1) problems.push('need exactly one stage');
+    for (const t of project.targets || []) {
+        for (const a of [...(t.costumes || []), ...(t.sounds || [])]) {
+            const file = a.md5ext || `${a.assetId}.${a.dataFormat}`;
+            if (!files.has(file)) problems.push(`${t.name}: ${file} missing`);
+            else if (md5(files.get(file)) !== a.assetId) problems.push(`${t.name}: ${file} md5 mismatch`);
+        }
+    }
+    return {project, problems};
 };
 
 const STAGE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360"><rect width="480" height="360" fill="#ffffff"/></svg>';

@@ -4,16 +4,12 @@ import {
 } from './bridge.js';
 import {BLANK_BACKDROP_ID, BLANK_BACKDROP_SVG, blankProject} from './blank-project.js';
 import {ALLOWED_PARENT_ORIGINS} from './config.js';
+import {BUILTIN_EXTENSIONS as BUILTINS} from './policy.js';
 
 const G = window.GUI;
 
-// Builtin extensions are bundled code. Anything else is a URL the VM would load into a
-// worker with importScripts, so it is refused before the VM tries (see README, "Network").
-// faceSensing is refused too: its model files are not shipped (camera is denied anyway).
-const BUILTIN_EXTENSIONS = new Set([
-    'pen', 'music', 'videoSensing', 'text2speech', 'translate', 'makeymakey',
-    'microbit', 'ev3', 'wedo2', 'boost', 'gdxfor'
-]);
+// Builtin extensions only (see policy.js and README, "Network").
+const BUILTIN_EXTENSIONS = new Set(BUILTINS);
 
 const framed = window.parent !== window;
 let parentOrigin = null; // locked to the first allowed origin that talks to us

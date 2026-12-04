@@ -1,10 +1,13 @@
-// Local test host (dev builds only). Embeds the player from another origin, drives the
-// bridge and records everything in window.hostTest for the Playwright test.
-// Query: ?frame=<player URL> (default http://127.0.0.1:4173/player.html), ?auto=0 to skip the autotest.
-import {isValidEvent, makeMessage} from './bridge.js';
+// Local test host (dev builds only). Embeds the player or the editor from another origin,
+// drives the bridge and records everything in window.hostTest for the Playwright tests.
+// Query: ?mode=editor (bridge v2, default frame http://127.0.0.1:4173/editor; otherwise the
+// player with bridge v1 at http://127.0.0.1:4173/player.html), ?frame=<URL>, ?auto=0 to skip the autotest.
+import {BRIDGE_VERSION, EDITOR_BRIDGE_VERSION, isValidEvent, makeMessage} from './bridge.js';
 
 const params = new URLSearchParams(location.search);
-const frameSrc = params.get('frame') || 'http://127.0.0.1:4173/player.html';
+const editor = params.get('mode') === 'editor';
+const version = editor ? EDITOR_BRIDGE_VERSION : BRIDGE_VERSION;
+const frameSrc = params.get('frame') || `http://127.0.0.1:4173/${editor ? 'editor' : 'player.html'}`;
 const frameOrigin = new URL(frameSrc).origin;
 const $ = id => document.getElementById(id);
 
@@ -20,7 +23,8 @@ const log = line => {
 
 const iframe = document.createElement('iframe');
 iframe.id = 'frame';
-iframe.title = 'MarkLabs Blocks player';
+iframe.title = editor ? 'MarkLabs Blocks editor' : 'MarkLabs Blocks player';
+if (editor) iframe.className = 'editor';
 iframe.src = frameSrc;
 const t0 = performance.now();
 
@@ -39,13 +43,15 @@ const waitFor = (type, pred = () => true, ms = 60000) => new Promise((resolve, r
 
 window.addEventListener('message', e => {
     if (e.origin !== frameOrigin || e.source !== iframe.contentWindow) return;
-    if (!isValidEvent(e.data)) {
+    if (!isValidEvent(e.data) || e.data.v !== version) {
         log(`invalid event ignored: ${JSON.stringify(e.data).slice(0, 200)}`);
         return;
     }
     const m = e.data;
-    hostTest.events.push({type: m.type, id: m.id, payload: m.payload, t: Math.round(performance.now() - t0)});
-    log(`${m.type}${m.id ? ` #${m.id}` : ''} ${JSON.stringify(m.payload)}`);
+    // The .sb3 itself is only handed to the caller; the event log keeps its size.
+    const logged = m.type === 'project' && m.payload.ok ? {ok: true, bytes: m.payload.sb3.byteLength} : m.payload;
+    hostTest.events.push({type: m.type, id: m.id, payload: logged, t: Math.round(performance.now() - t0)});
+    log(`${m.type}${m.id ? ` #${m.id}` : ''} ${JSON.stringify(logged)}`);
     if (m.id && pending.has(m.id)) {
         pending.get(m.id)(m);
         pending.delete(m.id);
@@ -57,7 +63,7 @@ const call = (type, payload, transfer) => {
     const id = `h${++seq}`;
     return new Promise(resolve => {
         pending.set(id, resolve);
-        iframe.contentWindow.postMessage(makeMessage(type, payload, id), frameOrigin, transfer || []);
+        iframe.contentWindow.postMessage(makeMessage(type, payload, id, version), frameOrigin, transfer || []);
     });
 };
 hostTest.call = call;
@@ -87,6 +93,10 @@ $('stop').onclick = async () => {
     await stopped;
 };
 $('vi').onclick = async () => { hostTest.result.locale = (await call('setLocale', 'vi')).payload; };
+$('get').onclick = async () => {
+    const {payload} = await call('getProject');
+    hostTest.result.project = payload.ok ? {ok: true, bytes: payload.sb3.byteLength} : payload;
+};
 
 if (params.get('auto') !== '0') (async () => {
     try {
@@ -97,6 +107,7 @@ if (params.get('auto') !== '0') (async () => {
         const loaded = await loadFixture();
         if (!loaded.payload.ok) throw new Error(`loaded failed: ${loaded.payload.error}`);
         hostTest.result.locale = (await call('setLocale', 'vi')).payload;
+        if (editor) hostTest.result.title = (await call('setTitle', 'Mi nhặt sao')).payload;
         setStatus('loaded');
     } catch (err) {
         hostTest.result.error = String(err && err.message || err);

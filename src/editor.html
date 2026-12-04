@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>MarkLabs Blocks</title>
+<link rel="stylesheet" href="/editor.css">
+</head>
+<body>
+<div id="app"></div>
+<footer id="mlb-footer">
+  <span id="mlb-notice">Tương thích Scratch 3. Dựa trên trình soạn thảo mã nguồn mở Scratch, không phải sản phẩm của Scratch Foundation</span>
+  <a id="mlb-source" href="%SOURCE_URL%" target="_blank" rel="noopener noreferrer">Mã nguồn</a>
+</footer>
+<!-- Order matters: the guard wraps network APIs before the GUI bundle runs. -->
+<script src="/guard.js"></script>
+<script src="/%GUI_BUNDLE%"></script>
+<script type="module" src="/editor.js"></script>
+</body>
+</html>

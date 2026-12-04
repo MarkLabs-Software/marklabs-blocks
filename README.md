@@ -1,11 +1,17 @@
 # marklabs-blocks
 
-A sandboxed player for Scratch 3 compatible (`.sb3`) projects, used by
-[MarkLabs Learn](https://github.com/MarkLabs-Software/marklabs-learn) so teachers can play submitted
-projects. It runs the unmodified upstream Scratch GUI in player-only mode (stage, green flag, stop,
-full screen). There is no editor UI, no menu bar, no links to scratch.mit.edu and no Scratch logo
-or cat. It is served from its own origin (Cloudflare Pages project `learn-blocks`) and talks to the
-parent page only through `postMessage`.
+Sandboxed frames for Scratch 3 compatible (`.sb3`) projects, used by
+[MarkLabs Learn](https://github.com/MarkLabs-Software/marklabs-learn):
+
+- **Player** (`/`, `/player.html`): teachers play submitted projects. The unmodified upstream
+  Scratch GUI in player-only mode (stage, green flag, stop, full screen). Bridge protocol v1.
+- **Editor** (`/editor`, "MarkLabs Blocks"): children build projects inside a Learn lesson. The
+  full upstream editor with its menu bar hidden (Learn draws its own menu). Bridge protocol v2.
+  See [Editor](#editor).
+
+Neither frame has links to scratch.mit.edu, a Scratch logo or the cat. Both are served from their
+own origin (Cloudflare Pages project `learn-blocks`) and talk to the parent page only through
+`postMessage`.
 
 MarkLabs is not affiliated with or endorsed by the Scratch Foundation. See [NOTICE](NOTICE).
 
@@ -15,7 +21,10 @@ This repository is licensed under the [GNU AGPL v3](LICENSE). Every deployment s
 `NOTICE.txt` and `source.json` (this repo, commit, upstream version and integrity) at its root.
 The Corresponding Source of a deployment consists of:
 
-- this repository at the commit in `/source.json` (player code, build scripts, headers);
+- this repository at the commit in `/source.json` (player and editor code, build scripts,
+  headers). The editor footer link "Mã nguồn" points at the same place: the tag on the built
+  commit if there is one, otherwise the full commit hash (`scripts/lib/source.mjs`; production
+  builds fail when neither is known);
 - the upstream GUI, used unmodified: `@scratch/scratch-gui-standalone@15.4.0`, pinned in
   [gui.lock.json](gui.lock.json) with integrity
   `sha512-FKdUAwIbw3LQBAEhxAwXyOfWZLSiSQ6bSvvkko+CtM4GEVgNGDzwL5QkCsT/q7O/kBAGUv6fvk5sVDc6LTeyBA==`.
@@ -24,6 +33,13 @@ The Corresponding Source of a deployment consists of:
   (same md5).
 
 `scripts/fetch-gui.mjs` refuses any tarball whose sha512 does not match the lock file.
+
+To rebuild the upstream bundle from source (the procedure the spike used,
+`marklabs-spikes/scratch-editor/REPORT.md`): clone the monorepo at tag `v15.4.0`, run
+`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --ignore-scripts`, build the packages scratch-gui
+depends on first, then scratch-gui's `build:dist-standalone`. Compare the md5 of the resulting
+`dist/scratch-gui-standalone.js` with `vendor/gui-dist/scratch-gui-standalone.js`. scratch-gui's
+`prepare` step downloads the micro:bit firmware; offline, copy the `.hex` file from the npm package.
 
 ## Embedding (Learn side)
 
@@ -54,6 +70,56 @@ Protocol v1 ([src/bridge.js](src/bridge.js)). Every message is `{ns: 'marklabs-b
 Requests carry an `id` (`[A-Za-z0-9_-]{1,64}`), and the reply has the same `id`. Wait for `ready`
 before sending anything else (or send `ping`). The parent must check `event.origin` (the player's
 origin), `event.source === iframe.contentWindow` and the envelope, as `src/host-test.js` does.
+
+## Editor
+
+```html
+<iframe src="https://learn-blocks.pages.dev/editor?locale=vi" title="MarkLabs Blocks"
+        referrerpolicy="no-referrer" style="width:100%;height:100%"></iframe>
+```
+
+The upstream editor (min. width 1024 px) with `menuBarHidden`. Same origin allowlist, origin lock
+and `event.source` check as the player ([config/origins.json](config/origins.json); dev builds add
+`http://localhost:5173`). Vietnamese by default (`?locale=en` or `setLocale`). A footer line reads
+"Tương thích Scratch 3. Dựa trên trình soạn thảo mã nguồn mở Scratch, không phải sản phẩm của
+Scratch Foundation" with a "Mã nguồn" link to this repo at the built tag or commit.
+
+What is off, and where:
+
+- **No Scratch media (ADR-21).** The sprite, costume, sound and backdrop libraries never open
+  (`src/policy.js` drops their `OPEN_MODAL` actions before the GUI store sees them). The
+  "Surprise" and "Choose" entries of the add menus are hidden (`src/editor.css`). Upload,
+  paint and the built-in costume/sound editors stay.
+- **No Tutorials, telemetry, debug modal or Scratch Link connection modal.** The menu bar
+  (logo, Share, Tutorials, account) is not rendered. The default project is our blank stage, so
+  there is no cat. `noBeforeUnloadHandler` is on, so the frame never blocks Learn's navigation.
+- **Extensions:** the extension library offers only pen, music and Makey Makey (no server,
+  device, camera or microphone). The others are hidden there and refused if picked anyway. A
+  project that already uses another builtin still loads (same list as the player).
+- **Storage:** a GUIStorage with no web stores. Assets come only from the .sb3 the host sends.
+  Library thumbnails resolve to an empty `data:` URL. `saveProject` always rejects: saving is
+  the host's job (`getProject`). There is no backpack and no cloud variables. `guard.js` runs
+  first, as in the player.
+- **CSP** for `/editor` (and `/editor.html`): the player's policy with `connect-src 'self'` only.
+  `_headers` detaches the global CSP first, so the document gets exactly one policy. No rule
+  sets a cookie, and the frame makes no credentialed requests.
+
+Protocol v2 ([src/bridge.js](src/bridge.js)): the same envelope with `v: 2`. The editor only
+accepts v2, and the player only v1. All v1 requests and events work as above, plus:
+
+| Direction | type | payload | reply |
+|---|---|---|---|
+| parent → frame | `getProject` | none | `project {ok, sb3?: ArrayBuffer, error?}` (transferred) |
+| parent → frame | `setTitle` | string, ≤ 100 chars, no control characters | `ack` |
+| frame → parent | `ready` | `{bridgeVersion: 2, mode: 'editor', locale}` | |
+| frame → parent | `projectChanged` | none. Sent 800 ms after the last change; never caused by `loadProject` | |
+| frame → parent | `blocksSnapshot` | `[{target, isStage, scripts: string[][]}]` after each load and with each `projectChanged` | |
+
+`blocksSnapshot` ([src/snapshot.js](src/snapshot.js)) lists the opcodes of each script in the
+spike's DFS order: block, `SUBSTACK`, `SUBSTACK2`, then `next`. Shadows are skipped. It is
+iterative and visits each block once, so a crafted project with cycles cannot hang the frame.
+For a manual check, open `http://localhost:5173/host-test.html?mode=editor` after `build:dev`
+and `serve`. Dev builds also expose `window.__mlbEditor = {vm, store}` inside the frame for e2e.
 
 ## Network and sandboxing
 
@@ -87,7 +153,7 @@ origin), `event.source === iframe.contentWindow` and the envelope, as `src/host-
 export PATH=$HOME/.local/node/bin:$PATH        # Node >= 22.12
 npm ci --cache ./.npm-cache
 npm run fetch-gui      # npm pack 15.4.0 -> vendor/, verify sha512, extract dist/ without .map, drop tutorial images
-npm test               # Vitest: bridge validation, origin checks, headers, build config
+npm test               # Vitest: bridge v1/v2, snapshot DFS, origin checks, headers, limits, zip
 npm run build          # production dist/ (+ size report)
 npm run build:dev      # dist/ + host-test.html + fixtures/test.sb3, allows http://localhost:5173
 npx playwright install chromium && npm run test:e2e
@@ -97,8 +163,9 @@ npm run serve          # serves dist/ with _headers on http://127.0.0.1:4173
 For a manual check, run `node scripts/serve.mjs --frame 4173 --host 5173` after `build:dev`, then
 open `http://localhost:5173/host-test.html`.
 
-**Size budget** (`scripts/build.mjs`): the build fails if any file is over 25 MiB (Pages limit),
-if the total is over 32 MiB, or if there are more than 20,000 files. Today: 225 files, 21.6 MiB.
+**Size budget** ([scripts/lib/limits.mjs](scripts/lib/limits.mjs), C8): the build fails unless
+every file is under 25 MiB and there are fewer than 20,000 files (Pages limits), and if the total
+is over 32 MiB. Today (player + editor): 227 files, 21.65 MiB.
 The bundle is 16.5 MiB. Tutorial images (61 MiB), source maps, the library catalogs, the
 non-standalone build and the Face Sensing model are left out.
 

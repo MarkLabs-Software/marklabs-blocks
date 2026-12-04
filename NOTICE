@@ -4,6 +4,19 @@ Copyright (C) 2026 MarkLabs
 This program is free software: you can redistribute it and/or modify it under the terms
 of the GNU Affero General Public License version 3 (see LICENSE).
 
+It contains the MarkLabs Blocks player (/ and /player.html) and editor (/editor), which
+embed the Scratch GUI listed below.
+
+-----------------------------------------------------------------------------------------
+Corresponding Source
+-----------------------------------------------------------------------------------------
+
+  This deployment:  source.json at the root of the deployment names the repository
+                    https://github.com/MarkLabs-Software/marklabs-blocks and the exact tag
+                    or commit it was built from. The editor's "Mã nguồn" link points there.
+  Scratch GUI:      unmodified, built from the upstream tag below (see README.md,
+                    "License and Corresponding Source", for how to rebuild and compare).
+
 -----------------------------------------------------------------------------------------
 Third-party software
 -----------------------------------------------------------------------------------------
@@ -34,4 +47,6 @@ of the Scratch Foundation (see UPSTREAM-TRADEMARK in the upstream package).
 
 MarkLabs and MarkLabs Blocks are not affiliated with, sponsored by or endorsed by the
 Scratch Foundation or MIT. "Scratch 3 compatible" only describes the .sb3 file format the
-player opens. MarkLabs does not use the Scratch marks as product branding.
+player and editor open. MarkLabs does not use the Scratch marks as product branding. The
+editor does not offer the Scratch sprite, costume, sound or backdrop libraries, and its
+default project has no sprite.

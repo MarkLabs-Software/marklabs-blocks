@@ -56,7 +56,9 @@ const serve = (port, withHeaders) => {
         let pathname = decodeURIComponent(url.pathname);
         console.log(`${port} ${req.method} ${url.pathname}${url.search} origin=${req.headers.origin || '-'}`);
         if (pathname.endsWith('/')) pathname += 'index.html';
-        const file = path.join(root, pathname);
+        // Pages "pretty URLs": /editor serves editor.html (headers still match the request path).
+        let file = path.join(root, pathname);
+        if (!path.extname(pathname) && fs.existsSync(`${file}.html`)) file += '.html';
         if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile() || pathname === '/_headers') {
             res.writeHead(404, {'content-type': 'text/plain'}).end('not found');
             return;
