@@ -113,11 +113,26 @@ accepts v2, and the player only v1. All v1 requests and events work as above, pl
 | parent → frame | `setTitle` | string, ≤ 100 chars, no control characters | `ack` |
 | frame → parent | `ready` | `{bridgeVersion: 2, mode: 'editor', locale}` | |
 | frame → parent | `projectChanged` | none. Sent 800 ms after the last change; never caused by `loadProject` | |
-| frame → parent | `blocksSnapshot` | `[{target, isStage, scripts: string[][]}]` after each load and with each `projectChanged` | |
+| frame → parent | `blocksSnapshot` | `{targets: [{name, isStage, variables}], blocks: [{id, target, opcode, parent, next, topLevel, inputs, fields, substack, substack2}], ranGreenFlag}` after each load, with each `projectChanged`, and when the green flag is first pressed after a load | |
 
-`blocksSnapshot` ([src/snapshot.js](src/snapshot.js)) lists the opcodes of each script in the
-spike's DFS order: block, `SUBSTACK`, `SUBSTACK2`, then `next`. Shadows are skipped. It is
-iterative and visits each block once, so a crafted project with cycles cannot hang the frame.
+`blocksSnapshot` ([src/snapshot.js](src/snapshot.js)) is Learn's one canonical shape (the zod
+`blocksSnapshotSchema` in `packages/contracts/src/blocks-bridge.ts`; `isValidSnapshot` in
+[src/bridge.js](src/bridge.js) is a plain-JS copy of it, used by the tests and host-test):
+
+- `targets`: original targets with their scalar variable names (no lists; the Stage holds global ones).
+- `blocks`: one entry per non-shadow block, scripts in depth-first order (block, the blocks in its other
+  inputs, `SUBSTACK` mouths, then `next`). `inputs` maps an input name to the non-shadow block plugged into
+  it (`SUBSTACK`/`SUBSTACK2` included) or `null` when only a shadow is there; `substack`/`substack2` repeat
+  the two C-block mouths. `fields` holds the block's own fields plus the fields of the shadows in its
+  inputs (menus such as `TOUCHINGOBJECTMENU`, literals such as `NUM`), as `scriptsFromBlocks` in Learn does.
+- `ranGreenFlag`: false after every `loadProject`, true once the VM emitted `PROJECT_START` (green flag). A
+  snapshot is sent when it flips, because running a project does not always raise `projectChanged`.
+- **Size** (Learn drops snapshots above 64 KB): if the JSON is over 63 KB, the literal values go first
+  (fields folded from literal shadows such as `math_number`/`text`, and `null` inputs), keeping block
+  references and menu fields. If it is still over, whole scripts that do not fit are dropped, in order.
+  Text is cut at 200 characters, at most 20 inputs and 20 fields per block, 100 targets, 10,000 blocks.
+- The walk is iterative and visits each block once, so cycles or very deep nesting cannot hang the frame.
+
 For a manual check, open `http://localhost:5173/host-test.html?mode=editor` after `build:dev`
 and `serve`. Dev builds also expose `window.__mlbEditor = {vm, store}` inside the frame for e2e.
 
@@ -153,7 +168,7 @@ and `serve`. Dev builds also expose `window.__mlbEditor = {vm, store}` inside th
 export PATH=$HOME/.local/node/bin:$PATH        # Node >= 22.12
 npm ci --cache ./.npm-cache
 npm run fetch-gui      # npm pack 15.4.0 -> vendor/, verify sha512, extract dist/ without .map, drop tutorial images
-npm test               # Vitest: bridge v1/v2, snapshot DFS, origin checks, headers, limits, zip
+npm test               # Vitest: bridge v1/v2, snapshot shape and size bound, origin checks, headers, limits, zip
 npm run build          # production dist/ (+ size report)
 npm run build:dev      # dist/ + host-test.html + fixtures/test.sb3, allows http://localhost:5173
 npx playwright install chromium && npm run test:e2e

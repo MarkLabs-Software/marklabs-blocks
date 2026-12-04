@@ -2,6 +2,7 @@
 // The dev build exposes window.__mlbEditor = {vm, store} inside the editor frame so the test
 // can make an edit through the VM (production builds do not).
 import {expect, test} from '@playwright/test';
+import {isValidSnapshot} from '../src/bridge.js';
 import {checkSb3, unzip, zip} from '../scripts/lib/sb3.mjs';
 
 const FRAME = 'http://127.0.0.1:4173';
@@ -17,6 +18,7 @@ test.use({viewport: {width: 1600, height: 900}});
 const status = page => page.evaluate(() => window.hostTest.status);
 const result = page => page.evaluate(() => window.hostTest.result);
 const events = page => page.evaluate(() => window.hostTest.events);
+const opcodesOf = (snapshot, target) => snapshot.blocks.filter(b => b.target === target).map(b => b.opcode);
 const ofType = async (page, type) => (await events(page)).filter(e => e.type === type);
 
 const recordRequests = context => {
@@ -48,12 +50,16 @@ test('editor: ready v2, fixture loads, one projectChanged per edit burst, getPro
     expect(r.locale).toEqual({ok: true});
     expect(r.title).toEqual({ok: true});
 
-    // Snapshot after the load, in the spike's DFS order.
-    const afterLoad = (await ofType(page, 'blocksSnapshot')).at(-1);
-    expect(afterLoad.payload).toEqual([
-        {target: 'Stage', isStage: true, scripts: []},
-        {target: 'Mi', isStage: false, scripts: [FIXTURE_SCRIPT]}
+    // Snapshot after the load: Learn's canonical shape, blocks in DFS order, green flag not pressed yet.
+    const afterLoad = (await ofType(page, 'blocksSnapshot')).at(-1).payload;
+    expect(isValidSnapshot(afterLoad)).toBe(true);
+    expect(afterLoad.targets).toEqual([
+        {name: 'Stage', isStage: true, variables: []},
+        {name: 'Mi', isStage: false, variables: []}
     ]);
+    expect(opcodesOf(afterLoad, 'Stage')).toEqual([]);
+    expect(opcodesOf(afterLoad, 'Mi')).toEqual(FIXTURE_SCRIPT);
+    expect(afterLoad.ranGreenFlag).toBe(false);
 
     // Loading never marks the project as changed.
     await page.waitForTimeout(1500);
@@ -68,7 +74,13 @@ test('editor: ready v2, fixture loads, one projectChanged per edit burst, getPro
     await page.waitForTimeout(1500);
     expect(await ofType(page, 'projectChanged')).toHaveLength(1);
     const afterEdit = (await ofType(page, 'blocksSnapshot')).at(-1).payload;
-    expect(afterEdit[1].scripts).toEqual([FIXTURE_SCRIPT, ['event_whenkeypressed'], ['event_whenkeypressed']]);
+    expect(isValidSnapshot(afterEdit)).toBe(true);
+    expect(opcodesOf(afterEdit, 'Mi')).toEqual([...FIXTURE_SCRIPT, 'event_whenkeypressed', 'event_whenkeypressed']);
+    expect(afterEdit.blocks.find(b => b.id === 'e2e-a')).toEqual({
+        id: 'e2e-a', target: 'Mi', opcode: 'event_whenkeypressed', parent: null, next: null, topLevel: true,
+        inputs: {}, fields: {KEY_OPTION: 'space'}, substack: null, substack2: null
+    });
+    expect(afterEdit.ranGreenFlag).toBe(false);
 
     // getProject returns a valid .sb3 with the edit; it reloads after a re-zip in Node.
     const got = await page.evaluate(async () => {
@@ -91,8 +103,18 @@ test('editor: ready v2, fixture loads, one projectChanged per edit burst, getPro
     }, Array.from(rezipped));
     expect(reloaded).toEqual({ok: true});
     await page.waitForTimeout(1500);
-    expect((await ofType(page, 'blocksSnapshot')).at(-1).payload[1].scripts).toEqual(afterEdit[1].scripts);
+    const afterReload = (await ofType(page, 'blocksSnapshot')).at(-1).payload;
+    expect(opcodesOf(afterReload, 'Mi')).toEqual(opcodesOf(afterEdit, 'Mi'));
+    expect(afterReload.ranGreenFlag).toBe(false);
     expect(await ofType(page, 'projectChanged')).toHaveLength(1);
+
+    // The green flag flips ranGreenFlag in a fresh snapshot (sent when it flips); the next load resets it.
+    expect((await page.evaluate(() => window.hostTest.call('start'))).payload).toEqual({ok: true});
+    await expect.poll(async () => (await ofType(page, 'blocksSnapshot')).at(-1).payload.ranGreenFlag, {timeout: 10_000}).toBe(true);
+    const afterStart = (await ofType(page, 'blocksSnapshot')).at(-1).payload;
+    expect(isValidSnapshot(afterStart)).toBe(true);
+    expect(opcodesOf(afterStart, 'Mi')).toEqual(opcodesOf(afterEdit, 'Mi'));
+    expect((await page.evaluate(() => window.hostTest.call('stop'))).payload).toEqual({ok: true});
 
     // Chrome: no menu bar, logo, Share, Tutorials or cat; libraries stay closed; footer + source link.
     const f = page.frameLocator('#frame');

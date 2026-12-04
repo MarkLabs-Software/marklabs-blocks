@@ -1,0 +1,52 @@
+{
+  "targets": [
+    {
+      "isStage": true,
+      "name": "Stage",
+      "variables": {"sv": ["score", 0]},
+      "lists": {},
+      "broadcasts": {},
+      "blocks": {
+        "sflag": {"opcode": "event_whenflagclicked", "next": "sset", "parent": null, "inputs": {}, "fields": {}, "shadow": false, "topLevel": true, "x": 0, "y": 0},
+        "sset": {"opcode": "data_setvariableto", "next": null, "parent": "sflag", "inputs": {"VALUE": [1, "sval"]}, "fields": {"VARIABLE": ["score", "sv"]}, "shadow": false, "topLevel": false},
+        "sval": {"opcode": "text", "next": null, "parent": "sset", "inputs": {}, "fields": {"TEXT": ["0", null]}, "shadow": true, "topLevel": false}
+      },
+      "costumes": [],
+      "sounds": []
+    },
+    {
+      "isStage": false,
+      "name": "Mi",
+      "variables": {"mv": ["lives", 3]},
+      "lists": {"ml": ["items", []]},
+      "broadcasts": {},
+      "blocks": {
+        "flag": {"opcode": "event_whenflagclicked", "next": "forever", "parent": null, "inputs": {}, "fields": {}, "shadow": false, "topLevel": true, "x": 10, "y": 10},
+        "forever": {"opcode": "control_forever", "next": null, "parent": "flag", "inputs": {"SUBSTACK": [2, "ifelse"]}, "fields": {}, "shadow": false, "topLevel": false},
+        "ifelse": {"opcode": "control_if_else", "next": "bounce", "parent": "forever", "inputs": {"CONDITION": [2, "touch"], "SUBSTACK": [2, "move"], "SUBSTACK2": [2, "repeat"]}, "fields": {}, "shadow": false, "topLevel": false},
+        "touch": {"opcode": "sensing_touchingobject", "next": null, "parent": "ifelse", "inputs": {"TOUCHINGOBJECTMENU": [1, "touchmenu"]}, "fields": {}, "shadow": false, "topLevel": false},
+        "touchmenu": {"opcode": "sensing_touchingobjectmenu", "next": null, "parent": "touch", "inputs": {}, "fields": {"TOUCHINGOBJECTMENU": ["Star", null]}, "shadow": true, "topLevel": false},
+        "move": {"opcode": "motion_movesteps", "next": null, "parent": "ifelse", "inputs": {"STEPS": [1, "steps"]}, "fields": {}, "shadow": false, "topLevel": false},
+        "steps": {"opcode": "math_number", "next": null, "parent": "move", "inputs": {}, "fields": {"NUM": ["10", null]}, "shadow": true, "topLevel": false},
+        "repeat": {"opcode": "control_repeat", "next": null, "parent": "ifelse", "inputs": {"TIMES": [1, "times"], "SUBSTACK": [2, "say"]}, "fields": {}, "shadow": false, "topLevel": false},
+        "times": {"opcode": "math_whole_number", "next": null, "parent": "repeat", "inputs": {}, "fields": {"NUM": ["3", null]}, "shadow": true, "topLevel": false},
+        "say": {"opcode": "looks_say", "next": "change", "parent": "repeat", "inputs": {"MESSAGE": [1, "saytext"]}, "fields": {}, "shadow": false, "topLevel": false},
+        "saytext": {"opcode": "text", "next": null, "parent": "say", "inputs": {}, "fields": {"TEXT": ["xin chào", null]}, "shadow": true, "topLevel": false},
+        "change": {"opcode": "data_changevariableby", "next": null, "parent": "say", "inputs": {"VALUE": [3, "add", "changenum"]}, "fields": {"VARIABLE": ["lives", "mv"]}, "shadow": false, "topLevel": false},
+        "changenum": {"opcode": "math_number", "next": null, "parent": "change", "inputs": {}, "fields": {"NUM": ["1", null]}, "shadow": true, "topLevel": false},
+        "add": {"opcode": "operator_add", "next": null, "parent": "change", "inputs": {"NUM1": [1, "a1"], "NUM2": [1, "a2"]}, "fields": {}, "shadow": false, "topLevel": false},
+        "a1": {"opcode": "math_number", "next": null, "parent": "add", "inputs": {}, "fields": {"NUM": ["2", null]}, "shadow": true, "topLevel": false},
+        "a2": {"opcode": "math_number", "next": null, "parent": "add", "inputs": {}, "fields": {"NUM": ["3", null]}, "shadow": true, "topLevel": false},
+        "bounce": {"opcode": "motion_ifonedgebounce", "next": null, "parent": "ifelse", "inputs": {}, "fields": {}, "shadow": false, "topLevel": false},
+        "loose": {"opcode": "motion_turnright", "next": null, "parent": null, "inputs": {"DEGREES": [1, "deg"]}, "fields": {}, "shadow": false, "topLevel": true, "x": 400, "y": 300},
+        "deg": {"opcode": "math_number", "next": null, "parent": "loose", "inputs": {}, "fields": {"NUM": ["15", null]}, "shadow": true, "topLevel": false},
+        "orphanShadow": {"opcode": "math_number", "next": null, "parent": null, "inputs": {}, "fields": {"NUM": ["9", null]}, "shadow": true, "topLevel": true}
+      },
+      "costumes": [],
+      "sounds": []
+    }
+  ],
+  "monitors": [],
+  "extensions": [],
+  "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": "test"}
+}

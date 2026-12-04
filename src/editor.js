@@ -34,6 +34,7 @@ let vm = null;
 let ready = false;
 let loading = false;
 let changeTimer = null;
+let ranGreenFlag = false; // the VM ran the project through the green flag since the last load
 const pendingErrors = [];
 
 const msg = (type, payload, id) => makeMessage(type, payload, id, V);
@@ -91,8 +92,14 @@ const gui = () => store.getState().scratchGui;
 const dispatch = store.dispatch;
 store.dispatch = action => (isBlockedAction(action) ? action : dispatch(action));
 
+// Scalar variables only (VM Variable.SCALAR_TYPE is ''), as in project.json `variables`: lists and broadcasts are not.
+const variableNames = t => Object.values(t.variables).filter(v => v && v.type === '').map(v => v.name);
+
 const sendSnapshot = () => send(msg('blocksSnapshot', blocksSnapshot(
-    vm.runtime.targets.filter(t => t.isOriginal).map(t => ({name: t.getName(), isStage: t.isStage, blocks: t.blocks._blocks}))
+    vm.runtime.targets.filter(t => t.isOriginal).map(t => ({
+        name: t.getName(), isStage: t.isStage, variables: variableNames(t), blocks: t.blocks._blocks
+    })),
+    ranGreenFlag
 )));
 
 const onProjectChanged = () => {
@@ -117,6 +124,13 @@ const onReady = () => {
         origLoadExtensionURL(id) :
         Promise.reject(new Error(`extension not allowed: ${String(id).slice(0, 80)}`)));
     vm.on('PROJECT_CHANGED', onProjectChanged);
+    // VM.greenFlag() emits PROJECT_START. The first one after a load is reported at once: running
+    // the project does not always raise PROJECT_CHANGED.
+    vm.on('PROJECT_START', () => {
+        if (loading || ranGreenFlag) return;
+        ranGreenFlag = true;
+        sendSnapshot();
+    });
     vm.on('PROJECT_RUN_START', () => send(msg('projectRunning', {running: true})));
     vm.on('PROJECT_RUN_STOP', () => send(msg('projectRunning', {running: false})));
     if (DEV_BUILD) window.__mlbEditor = {vm, store};
@@ -165,6 +179,7 @@ const handlers = {
     async loadProject (buf) {
         if (loading || !gui().projectState.loadingState.startsWith('SHOWING_')) throw busy();
         loading = true;
+        ranGreenFlag = false;
         clearTimeout(changeTimer);
         changeTimer = null;
         vm.stopAll();

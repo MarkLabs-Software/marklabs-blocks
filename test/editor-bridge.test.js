@@ -3,7 +3,6 @@ import {
     BRIDGE_VERSION, EDITOR_BRIDGE_VERSION, MAX_TITLE_LENGTH, NS, isValidEvent, isValidSnapshot, makeMessage, validateRequest
 } from '../src/bridge.js';
 import {BLOCKED_MODALS, BUILTIN_EXTENSIONS, EDITOR_LIBRARY_EXTENSIONS, isBlockedAction} from '../src/policy.js';
-import {blocksSnapshot, scriptOpcodes} from '../src/snapshot.js';
 
 const V = EDITOR_BRIDGE_VERSION;
 const zipBuf = () => {
@@ -52,7 +51,14 @@ describe('bridge v2 requests (editor)', () => {
 });
 
 describe('bridge v2 events (editor)', () => {
-    const snap = [{target: 'Stage', isStage: true, scripts: []}, {target: 'Mi', isStage: false, scripts: [['event_whenflagclicked']]}];
+    const snap = {
+        targets: [{name: 'Stage', isStage: true, variables: []}, {name: 'Mi', isStage: false, variables: ['điểm']}],
+        blocks: [{
+            id: 'a', target: 'Mi', opcode: 'event_whenflagclicked', parent: null, next: null, topLevel: true,
+            inputs: {}, fields: {}, substack: null, substack2: null
+        }],
+        ranGreenFlag: false
+    };
     it('accepts the editor events', () => {
         expect(isValidEvent(ev('ready', {bridgeVersion: 2, mode: 'editor', locale: 'vi'}))).toBe(true);
         expect(isValidEvent(ev('project', {ok: true, sb3: zipBuf()}, 'h1'))).toBe(true);
@@ -69,86 +75,13 @@ describe('bridge v2 events (editor)', () => {
         expect(isValidEvent(ev('project', {ok: true}))).toBe(false);
         expect(isValidEvent(ev('project', {ok: true, sb3: new Uint8Array(4)}))).toBe(false);
         expect(isValidEvent(ev('projectChanged', {}))).toBe(false);
-        expect(isValidEvent(ev('blocksSnapshot', {targets: snap}))).toBe(false);
+        expect(isValidEvent(ev('blocksSnapshot', {targets: snap.targets}))).toBe(false);
+        expect(isValidEvent(ev('blocksSnapshot', [{target: 'Mi', isStage: false, scripts: []}]))).toBe(false); // the v1 spike shape
         expect(isValidEvent({...ev('projectChanged'), v: '2'})).toBe(false);
     });
     it('v1 (player) envelopes never carry editor events', () => {
         for (const t of ['project', 'projectChanged', 'blocksSnapshot']) expect(isValidEvent(makeMessage(t, undefined))).toBe(false);
         expect(isValidEvent(makeMessage('ready', {bridgeVersion: 1, locale: 'vi'}))).toBe(true);
-    });
-    it('isValidSnapshot checks every level', () => {
-        expect(isValidSnapshot([])).toBe(true);
-        expect(isValidSnapshot([{target: 'Mi', isStage: false, scripts: [[1]]}])).toBe(false);
-        expect(isValidSnapshot([{target: 'Mi', isStage: 'no', scripts: []}])).toBe(false);
-        expect(isValidSnapshot([{target: 'Mi', isStage: false, scripts: 'x'}])).toBe(false);
-    });
-});
-
-// VM-shaped blocks: inputs are {name, block, shadow}.
-const blk = (id, opcode, {next = null, parent = null, top = false, shadow = false, inputs = {}} = {}) =>
-    [id, {id, opcode, next, parent, topLevel: top, shadow, inputs, fields: {}}];
-const sub = block => ({name: 'SUBSTACK', block, shadow: null});
-const sub2 = block => ({name: 'SUBSTACK2', block, shadow: null});
-
-describe('blocksSnapshot DFS (same order as the spike)', () => {
-    // when flag clicked; forever { if <> then { move (10) } else { say } ; bounce }; stop
-    const blocks = Object.fromEntries([
-        blk('flag', 'event_whenflagclicked', {next: 'forever', top: true}),
-        blk('forever', 'control_forever', {parent: 'flag', inputs: {SUBSTACK: sub('ifelse')}}),
-        blk('ifelse', 'control_if_else', {next: 'bounce', parent: 'forever', inputs: {
-            CONDITION: {name: 'CONDITION', block: 'touch', shadow: null}, SUBSTACK: sub('move'), SUBSTACK2: sub2('say')
-        }}),
-        blk('touch', 'sensing_touchingobject', {parent: 'ifelse'}),
-        blk('move', 'motion_movesteps', {parent: 'ifelse', inputs: {STEPS: {name: 'STEPS', block: 'num', shadow: 'num'}}}),
-        blk('num', 'math_number', {parent: 'move', shadow: true}),
-        blk('say', 'looks_say', {parent: 'ifelse'}),
-        blk('bounce', 'motion_ifonedgebounce', {parent: 'ifelse'}),
-        blk('loose', 'motion_turnright', {top: true}),
-        blk('shadowTop', 'math_number', {top: true, shadow: true})
-    ]);
-
-    it('walks block, SUBSTACK, SUBSTACK2, then next; skips reporters in other inputs and shadows', () => {
-        expect(scriptOpcodes(blocks, 'flag')).toEqual([
-            'event_whenflagclicked', 'control_forever', 'control_if_else', 'motion_movesteps', 'looks_say', 'motion_ifonedgebounce'
-        ]);
-    });
-    it('one script per top-level non-shadow block, per original target', () => {
-        expect(blocksSnapshot([{name: 'Stage', isStage: true, blocks: {}}, {name: 'Mi', isStage: false, blocks}])).toEqual([
-            {target: 'Stage', isStage: true, scripts: []},
-            {target: 'Mi', isStage: false, scripts: [
-                ['event_whenflagclicked', 'control_forever', 'control_if_else', 'motion_movesteps', 'looks_say', 'motion_ifonedgebounce'],
-                ['motion_turnright']
-            ]}
-        ]);
-    });
-    it('a shadow in a chain ends the chain, as in the spike', () => {
-        const b = Object.fromEntries([
-            blk('a', 'event_whenflagclicked', {next: 's', top: true}),
-            blk('s', 'math_number', {next: 'c', shadow: true}),
-            blk('c', 'motion_movesteps')
-        ]);
-        expect(scriptOpcodes(b, 'a')).toEqual(['event_whenflagclicked']);
-    });
-    it('reads project.json style inputs ([type, id]) too', () => {
-        const b = {
-            f: {opcode: 'control_forever', next: null, topLevel: true, shadow: false, inputs: {SUBSTACK: [2, 'm']}},
-            m: {opcode: 'motion_movesteps', next: null, topLevel: false, shadow: false, inputs: {STEPS: [1, [4, '10']]}}
-        };
-        expect(blocksSnapshot([{name: 'Mi', isStage: false, blocks: b}])[0].scripts).toEqual([['control_forever', 'motion_movesteps']]);
-    });
-    it('survives cycles, dangling ids, prototype keys and deep nesting', () => {
-        const cyc = Object.fromEntries([
-            blk('a', 'event_whenflagclicked', {next: 'b', top: true}),
-            blk('b', 'control_forever', {next: 'a', inputs: {SUBSTACK: sub('b'), SUBSTACK2: sub2('missing')}})
-        ]);
-        expect(scriptOpcodes(cyc, 'a')).toEqual(['event_whenflagclicked', 'control_forever']);
-        expect(scriptOpcodes({}, '__proto__')).toEqual([]);
-        const deep = {};
-        const n = 50000;
-        for (let i = 0; i < n; i++) {
-            deep[`c${i}`] = {opcode: 'control_repeat', next: null, topLevel: i === 0, shadow: false, inputs: i + 1 < n ? {SUBSTACK: sub(`c${i + 1}`)} : {}};
-        }
-        expect(scriptOpcodes(deep, 'c0')).toHaveLength(n);
     });
 });
 

@@ -22,7 +22,7 @@
 //   ready           payload: {bridgeVersion: 2, mode: 'editor', locale}
 //   project         payload: {ok: true, sb3: ArrayBuffer} | {ok: false, error}
 //   projectChanged  no payload (debounced, never sent while a project is loading)
-//   blocksSnapshot  payload: [{target, isStage, scripts: string[][]}] (see snapshot.js)
+//   blocksSnapshot  payload: {targets, blocks, ranGreenFlag}, Learn's contract (see snapshot.js, isValidSnapshot)
 
 export const NS = 'marklabs-blocks';
 export const BRIDGE_VERSION = 1;
@@ -106,10 +106,26 @@ export const validateRequest = (data, version = BRIDGE_VERSION) => {
 
 const isResult = p => isPlainObject(p) && typeof p.ok === 'boolean' && (p.ok || typeof p.error === 'string');
 
-/** blocksSnapshot payload: [{target: string, isStage: boolean, scripts: string[][]}]. */
-export const isValidSnapshot = p => Array.isArray(p) && p.every(t => isPlainObject(t) &&
-    typeof t.target === 'string' && typeof t.isStage === 'boolean' && Array.isArray(t.scripts) &&
-    t.scripts.every(s => Array.isArray(s) && s.every(op => typeof op === 'string')));
+// Plain-JS copy of Learn's zod schema (packages/contracts/src/blocks-bridge.ts: blocksSnapshotSchema,
+// strict objects). Keep the numbers in step with BLOCKS_SNAPSHOT_LIMITS there.
+const SNAPSHOT_MAX = Object.freeze({targets: 100, blocks: 10000, inputs: 20, text: 200, variables: 500});
+const hasOnly = (o, keys) => isPlainObject(o) && Object.keys(o).length === keys.length && keys.every(k => Object.prototype.hasOwnProperty.call(o, k));
+const isText = (v, min = 0) => typeof v === 'string' && v.length >= min && v.length <= SNAPSHOT_MAX.text;
+const isNullable = (v, ok) => v === null || ok(v);
+const isRecord = (o, ok) => isPlainObject(o) && Object.keys(o).length <= SNAPSHOT_MAX.inputs &&
+    Object.keys(o).every(k => isText(k) && ok(o[k]));
+const BLOCK_KEYS = ['id', 'target', 'opcode', 'parent', 'next', 'topLevel', 'inputs', 'fields', 'substack', 'substack2'];
+const isSnapshotBlock = b => hasOnly(b, BLOCK_KEYS) && isText(b.id, 1) && isText(b.target) && isText(b.opcode, 1) &&
+    isNullable(b.parent, v => isText(v, 1)) && isNullable(b.next, v => isText(v, 1)) && typeof b.topLevel === 'boolean' &&
+    isRecord(b.inputs, v => isNullable(v, x => isText(x, 1))) && isRecord(b.fields, v => isText(v)) &&
+    isNullable(b.substack, v => isText(v, 1)) && isNullable(b.substack2, v => isText(v, 1));
+const isSnapshotTarget = t => hasOnly(t, ['name', 'isStage', 'variables']) && isText(t.name) && typeof t.isStage === 'boolean' &&
+    Array.isArray(t.variables) && t.variables.length <= SNAPSHOT_MAX.variables && t.variables.every(v => isText(v));
+
+/** blocksSnapshot payload: {targets: [{name, isStage, variables}], blocks: [{id, target, opcode, ...}], ranGreenFlag}. */
+export const isValidSnapshot = p => hasOnly(p, ['targets', 'blocks', 'ranGreenFlag']) && typeof p.ranGreenFlag === 'boolean' &&
+    Array.isArray(p.targets) && p.targets.length <= SNAPSHOT_MAX.targets && p.targets.every(isSnapshotTarget) &&
+    Array.isArray(p.blocks) && p.blocks.length <= SNAPSHOT_MAX.blocks && p.blocks.every(isSnapshotBlock);
 
 /**
  * Validates a frame -> parent event (used by hosts such as host-test.html and Learn's EditorBridge).
