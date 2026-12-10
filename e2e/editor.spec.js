@@ -3,6 +3,7 @@
 // can make an edit through the VM (production builds do not).
 import {expect, test} from '@playwright/test';
 import {isValidSnapshot} from '../src/bridge.js';
+import {MIMI_HEAD_DATA_URI} from '../src/policy.js';
 import {checkSb3, unzip, zip} from '../scripts/lib/sb3.mjs';
 
 const FRAME = 'http://127.0.0.1:4173';
@@ -29,6 +30,18 @@ const recordRequests = context => {
 };
 
 const editorFrame = page => page.frames().find(f => f.url().startsWith(`${FRAME}/editor`));
+
+const dataSvgText = src => {
+    if (!src) return '';
+    if (src.startsWith('data:image/svg+xml;base64,')) return Buffer.from(src.split(',', 2)[1], 'base64').toString('utf8');
+    if (src.startsWith('data:image/svg+xml,')) return decodeURIComponent(src.split(',', 2)[1]);
+    return '';
+};
+
+const expectNoUpstreamSpriteIcon = async root => {
+    const srcs = await root.locator('img').evaluateAll(imgs => imgs.map(img => img.getAttribute('src') || ''));
+    for (const src of srcs) expect(dataSvgText(src)).not.toContain('<title>sprite-library</title>');
+};
 
 const createTopBlock = (frame, id) => frame.evaluate(blockId => {
     const {vm} = window.__mlbEditor;
@@ -119,6 +132,14 @@ test('editor: ready v2, fixture loads, one projectChanged per edit burst, getPro
     // Chrome: no menu bar, logo, Share, Tutorials or cat; libraries stay closed; footer + source link.
     const f = page.frameLocator('#frame');
     await expect(f.locator('[class*="blocks-wrapper"]').first()).toBeVisible();
+    await expect(f.locator('[role="tab"]').first()).toContainText('Khối lệnh');
+    const addSpriteMenu = f.locator('[class*="sprite-selector_add-button_"]');
+    const addSpriteMainButton = addSpriteMenu.locator('[class*="action-menu_main-button_"]');
+    await expect(addSpriteMainButton.locator('img')).toHaveAttribute('src', MIMI_HEAD_DATA_URI);
+    await addSpriteMainButton.hover();
+    await expect(addSpriteMenu).toHaveClass(/action-menu_expanded_/);
+    await expect(addSpriteMenu.locator('[class*="action-menu_more-button_"]').first()).toBeVisible();
+    await expectNoUpstreamSpriteIcon(addSpriteMenu);
     await expect(f.locator('[class*="menu-bar_menu-bar"]')).toHaveCount(0);
     await expect(f.locator('[class*="scratch-logo"]')).toHaveCount(0);
     await expect(f.locator('img[alt="Scratch"]')).toHaveCount(0);
@@ -148,6 +169,10 @@ test('editor opened top-level: blank stage only (no cat), Vietnamese, no foreign
     await page.goto(`${FRAME}/editor`);
     await expect(page.locator('[class*="blocks-wrapper"]').first()).toBeVisible({timeout: 90_000});
     await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+    await expect(page.locator('[role="tab"]').first()).toContainText('Khối lệnh');
+    await expect(page.locator('[class*="sprite-selector_add-button_"] [class*="action-menu_main-button_"] img'))
+        .toHaveAttribute('src', MIMI_HEAD_DATA_URI);
+    await expectNoUpstreamSpriteIcon(page);
     // No parent, so no bridge; dev builds still expose the VM for this check.
     await expect.poll(() => page.evaluate(() => Boolean(window.__mlbEditor)), {timeout: 30_000}).toBe(true);
     const targets = await page.evaluate(() => window.__mlbEditor.vm.runtime.targets.map(t => ({
@@ -156,6 +181,14 @@ test('editor opened top-level: blank stage only (no cat), Vietnamese, no foreign
     expect(targets).toEqual([{name: 'Stage', isStage: true, costumes: ['ff3f2e0196df3c7d286c4c13e441b003']}]);
     expect(await page.evaluate(() => window.__mlbBlocked)).toEqual([]);
     expect(foreign()).toEqual([]);
+});
+
+test('editor opened top-level in English keeps the upstream Code tab label', async ({page}) => {
+    await page.goto(`${FRAME}/editor?locale=en`);
+    await expect(page.locator('[class*="blocks-wrapper"]').first()).toBeVisible({timeout: 90_000});
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.locator('[role="tab"]').first()).toContainText('Code');
+    await expect(page.locator('[role="tab"]').first()).not.toContainText('Khối lệnh');
 });
 
 test('the editor ignores a parent origin that is not allowlisted', async ({page}) => {

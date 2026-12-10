@@ -6,7 +6,9 @@ import {
 } from './bridge.js';
 import {BLANK_BACKDROP_ID, BLANK_BACKDROP_SVG, blankProject} from './blank-project.js';
 import {ALLOWED_PARENT_ORIGINS, DEV_BUILD} from './config.js';
-import {BUILTIN_EXTENSIONS, EDITOR_LIBRARY_EXTENSIONS, isBlockedAction} from './policy.js';
+import {
+    BUILTIN_EXTENSIONS, EDITOR_LIBRARY_EXTENSIONS, isBlockedAction, updateEditorLocalesAction, watchUpstreamSpriteIcons
+} from './policy.js';
 import {blocksSnapshot} from './snapshot.js';
 
 const G = window.GUI;
@@ -85,6 +87,9 @@ const storage = {
 
 const state = new G.EditorState({locale: initialLocale, showTelemetryModal: false}, () => ({storage}));
 const store = state.store;
+// The upstream vi messages leave gui.gui.codeTab as "code". Updating the locale map once
+// keeps the correction when setLocale changes away from vi and back; other locales are untouched.
+state.dispatch(updateEditorLocalesAction(store.getState().locales.messagesByLocale));
 const gui = () => store.getState().scratchGui;
 
 // Drop library, tutorial, telemetry and Scratch Link actions before they reach the GUI.
@@ -147,6 +152,9 @@ const unsubscribe = store.subscribe(() => {
 });
 
 const app = document.getElementById('app');
+// Modals can be portaled outside #app; the exact-match replacement is safe to watch for
+// in the whole editor document.
+watchUpstreamSpriteIcons(document.body);
 G.setAppElement(app);
 G.createStandaloneRoot(state, app).render({
     projectId: G.defaultProjectId,
