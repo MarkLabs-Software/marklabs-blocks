@@ -59,11 +59,13 @@ window.addEventListener('message', e => {
     (listeners.get(m.type) || []).forEach(fn => fn(m.payload));
 });
 
-const call = (type, payload, transfer) => {
+const call = (type, payload, transfer, view) => {
     const id = `h${++seq}`;
     return new Promise(resolve => {
         pending.set(id, resolve);
-        iframe.contentWindow.postMessage(makeMessage(type, payload, id, version), frameOrigin, transfer || []);
+        const message = makeMessage(type, payload, id, version);
+        if (view !== undefined) message.view = view;
+        iframe.contentWindow.postMessage(message, frameOrigin, transfer || []);
     });
 };
 hostTest.call = call;

@@ -4,7 +4,7 @@
 import {expect, test} from '@playwright/test';
 import {isValidSnapshot} from '../src/bridge.js';
 import {MIMI_HEAD_DATA_URI} from '../src/policy.js';
-import {checkSb3, unzip, zip} from '../scripts/lib/sb3.mjs';
+import {checkSb3, fixtureProject, unzip, zip} from '../scripts/lib/sb3.mjs';
 
 const FRAME = 'http://127.0.0.1:4173';
 const HOST = 'http://localhost:5173';
@@ -162,6 +162,179 @@ test('editor: ready v2, fixture loads, one projectChanged per edit burst, getPro
     expect(errs, 'blocked requests / CSP violations reported by the frame').toEqual([]);
     expect(foreign(), 'requests to other origins').toEqual([]);
     test.info().annotations.push({type: 'timing', description: `ready ${r.readyMs} ms, loadProject ${r.loadProjectMs} ms`});
+});
+
+const challenge = {
+    initialTarget: {kind: 'stage'},
+    tray: {
+        stage: {blocks: ['event_whenflagclicked', 'looks_switchbackdropto', 'looks_nextbackdrop', 'control_wait']},
+        sprite: {blocks: ['event_whenflagclicked', 'motion_movesteps', 'looks_show', 'looks_hide', 'control_wait']}
+    },
+    showAllToggle: 'afterFirstRun'
+};
+const challengeProject = () => {
+    const files = unzip(fixtureProject());
+    const {project} = checkSb3(files);
+    const stage = project.targets.find(t => t.isStage);
+    stage.blocks = {
+        start: {opcode: 'event_whenflagclicked', next: 'scene', parent: null, inputs: {}, fields: {},
+            shadow: false, topLevel: true, x: 40, y: 40},
+        scene: {opcode: 'looks_nextbackdrop', next: null, parent: 'start', inputs: {}, fields: {},
+            shadow: false, topLevel: false}
+    };
+    files.set('project.json', JSON.stringify(project));
+    return Array.from(zip([...files.entries()]));
+};
+const loadChallenge = async (page, view, bytes = challengeProject()) => {
+    const reply = await page.evaluate(({bytes, view}) => {
+        const buf = new Uint8Array(bytes).buffer;
+        return window.hostTest.call('loadProject', buf, [buf], view);
+    }, {bytes, view});
+    expect(reply).toMatchObject({type: 'loaded', payload: {ok: true}});
+};
+const openChallenge = async (page, view) => {
+    await page.goto(`${HOST}/host-test.html?mode=editor&auto=0`);
+    await expect.poll(async () => (await ofType(page, 'ready')).length, {timeout: 90_000}).toBeGreaterThan(0);
+    await loadChallenge(page, view);
+    return editorFrame(page);
+};
+const command = async (page, type, payload) => {
+    const reply = await page.evaluate(([type, payload]) => window.hostTest.call(type, payload), [type, payload]);
+    expect(reply).toMatchObject({type: 'ack', payload: {ok: true}});
+};
+const selectedTarget = frame => frame.evaluate(() => window.__mlbEditor.vm.editingTarget.getName());
+const categories = frame => frame.locator('.blocklyToolboxCategoryLabel');
+const flyout = frame => frame.locator('.blocklyFlyout .blocklyBlockCanvas > g[data-id]');
+const selectMi = frame => frame.locator('[class*="sprite-selector-item_sprite-selector-item_"]').getByText('Mi', {exact: true}).click();
+const selectStage = frame => frame.locator('[class*="stage-selector_stage-selector_"]').click();
+
+test('challenge trays: real categories and flyout track target, tabs, locale, Pen and the next load', async ({page, context}) => {
+    const foreign = recordRequests(context);
+    const frame = await openChallenge(page, {...challenge, showAllToggle: 'always'});
+    const toggle = frame.locator('#mlb-tray-toggle');
+    expect(await selectedTarget(frame)).toBe('Stage');
+    await expect(categories(frame)).toHaveText(['Hiển thị', 'Sự kiện', 'Điều khiển']);
+    await expect(flyout(frame)).toHaveCount(4);
+    await expect(flyout(frame).filter({hasText: 'backdrop1'})).toHaveCount(1);
+    await expect(toggle).toHaveText('Hiện tất cả khối');
+
+    const invalid = await page.evaluate(async () => {
+        const buf = await (await fetch('./fixtures/test.sb3')).arrayBuffer();
+        return window.hostTest.call('loadProject', buf, [buf], {initialTarget: {kind: 'stage', extra: true}});
+    });
+    expect(invalid).toMatchObject({type: 'error', id: expect.any(String), payload: {code: 'bad_message'}});
+    expect(await selectedTarget(frame)).toBe('Stage');
+    await expect(categories(frame)).toHaveCount(3);
+    await expect(toggle).toBeVisible();
+
+    await selectMi(frame);
+    await expect(categories(frame)).toHaveText(['Chuyển động', 'Hiển thị', 'Sự kiện', 'Điều khiển']);
+    await expect(flyout(frame)).toHaveCount(5);
+    await expect(flyout(frame).filter({hasText: '10'})).toHaveCount(1);
+    // The currently selected category disappears when switching back to the stage.
+    // The category row, not its label, takes the click.
+    await frame.locator('.blocklyToolboxCategory').first().click();
+    await selectStage(frame);
+    await expect(categories(frame)).toHaveText(['Hiển thị', 'Sự kiện', 'Điều khiển']);
+    await command(page, 'setLocale', 'en');
+    await expect(categories(frame)).toHaveText(['Looks', 'Events', 'Control']);
+    await expect(toggle).toHaveText('Show all blocks');
+    await frame.getByRole('tab').nth(1).click();
+    await frame.getByRole('tab').first().click();
+    await expect(flyout(frame)).toHaveCount(4);
+    await expect(categories(frame)).toHaveText(['Looks', 'Events', 'Control']);
+    await toggle.click();
+    await expect(categories(frame)).toHaveCount(9);
+    await toggle.click();
+    await expect(categories(frame)).toHaveCount(3);
+    await page.waitForTimeout(1100);
+    expect(await ofType(page, 'projectChanged')).toHaveLength(0);
+
+    await selectMi(frame);
+    await expect(categories(frame)).toHaveText(['Motion', 'Looks', 'Events', 'Control']);
+    await frame.getByRole('button', {name: 'Add Extension', exact: true}).click();
+    await frame.locator('button#pen').click();
+    await expect(categories(frame)).toHaveCount(10);
+    await expect(categories(frame).last()).toHaveText('Pen');
+    await expect(toggle).toHaveText('Show fewer blocks');
+    await toggle.click();
+    await expect(categories(frame)).toHaveText(['Motion', 'Looks', 'Events', 'Control']);
+    await command(page, 'setLocale', 'vi');
+    await expect(categories(frame)).toHaveText(['Chuyển động', 'Hiển thị', 'Sự kiện', 'Điều khiển']);
+    await expect(flyout(frame)).toHaveCount(5);
+    await toggle.click();
+    await expect(categories(frame)).toHaveCount(10);
+    await expect(toggle).toHaveText('Thu gọn');
+    await toggle.click();
+    await expect(categories(frame)).toHaveCount(4);
+
+    await loadChallenge(page, {tray: {sprite: {categories: ['events']}}, showAllToggle: 'never'});
+    await expect(categories(frame)).toHaveText(['Sự kiện']);
+    await expect(toggle).toBeHidden();
+    await loadChallenge(page); // old parent: no view, full toolbox and default target
+    expect(await selectedTarget(frame)).toBe('Mi');
+    // The VM can retain Pen across loads; all nine core categories must be back.
+    await expect.poll(() => categories(frame).count()).toBeGreaterThanOrEqual(9);
+    await expect(categories(frame).first()).toHaveText('Chuyển động');
+    await expect(toggle).toBeHidden();
+    expect((await ofType(page, 'error')).map(e => e.payload)).toEqual([invalid.payload]);
+    expect(foreign()).toEqual([]);
+});
+
+test('challenge draft: drag a real block, run to unlock show-all, save and reopen on Stage', async ({page, context}) => {
+    const foreign = recordRequests(context);
+    const frame = await openChallenge(page, challenge);
+    const toggle = frame.locator('#mlb-tray-toggle');
+    await expect(toggle).toBeHidden();
+    const snapshot = async () => (await ofType(page, 'blocksSnapshot')).at(-1).payload;
+    const stageScript = ['event_whenflagclicked', 'looks_nextbackdrop'];
+    expect(opcodesOf(await snapshot(), 'Stage')).toEqual(stageScript);
+    await selectMi(frame);
+    await command(page, 'setLocale', 'en');
+    await expect(categories(frame)).toHaveText(['Motion', 'Looks', 'Events', 'Control']);
+    await expect(toggle).toBeHidden();
+    const move = flyout(frame).filter({hasText: /move/i});
+    await expect(move).toContainText('10');
+    const from = await move.boundingBox();
+    const workspace = await frame.locator('.blocklyMainBackground').boundingBox();
+    // Grab the body, not the editable number. Drop as a new stack away from Mi's script.
+    await page.mouse.move(from.x + 10, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width + 25, from.y + from.height / 2, {steps: 12});
+    await page.mouse.move(workspace.x + workspace.width - 170, workspace.y + workspace.height / 2, {steps: 18});
+    await page.mouse.up();
+    await expect.poll(async () => opcodesOf(await snapshot(), 'Mi'), {timeout: 10_000})
+        .toEqual([...FIXTURE_SCRIPT, 'motion_movesteps']);
+    expect((await snapshot()).blocks.find(b => b.topLevel && b.opcode === 'motion_movesteps').fields.NUM).toBe('10');
+    await expect(toggle).toBeHidden();
+    await command(page, 'start');
+    await expect.poll(async () => (await snapshot()).ranGreenFlag).toBe(true);
+    await expect(toggle).toBeVisible();
+    await command(page, 'stop');
+    await toggle.click();
+    await expect(categories(frame)).toHaveCount(9);
+    await toggle.click();
+    await expect(flyout(frame)).toHaveCount(5);
+    expect(await selectedTarget(frame)).toBe('Mi');
+    const draft = await page.evaluate(async () => {
+        const {payload} = await window.hostTest.call('getProject');
+        if (!payload.ok) throw new Error(payload.error);
+        return Array.from(new Uint8Array(payload.sb3));
+    });
+    const {project, problems} = checkSb3(unzip(Uint8Array.from(draft)));
+    expect(problems).toEqual([]);
+    expect(Object.values(project.targets.find(t => t.name === 'Mi').blocks)
+        .filter(b => b.opcode === 'motion_movesteps')).toHaveLength(2);
+    await loadChallenge(page, challenge, draft);
+    expect(await selectedTarget(frame)).toBe('Stage');
+    await expect(categories(frame)).toHaveText(['Looks', 'Events', 'Control']);
+    await expect(toggle).toBeHidden();
+    const reopened = await snapshot();
+    expect(reopened.ranGreenFlag).toBe(false);
+    expect(opcodesOf(reopened, 'Stage')).toEqual(stageScript);
+    expect(opcodesOf(reopened, 'Mi')).toEqual([...FIXTURE_SCRIPT, 'motion_movesteps']);
+    expect(await ofType(page, 'error')).toEqual([]);
+    expect(foreign()).toEqual([]);
 });
 
 test('editor opened top-level: blank stage only (no cat), Vietnamese, no foreign requests', async ({page, context}) => {

@@ -109,11 +109,69 @@ accepts v2, and the player only v1. All v1 requests and events work as above, pl
 
 | Direction | type | payload | reply |
 |---|---|---|---|
+| parent → frame | `loadProject` | same transferable `.sb3` as v1; optional **sibling** `view` (see below) | `loaded {ok: true}` or `loaded {ok: false, error}` |
 | parent → frame | `getProject` | none | `project {ok, sb3?: ArrayBuffer, error?}` (transferred) |
 | parent → frame | `setTitle` | string, ≤ 100 chars, no control characters | `ack` |
 | frame → parent | `ready` | `{bridgeVersion: 2, mode: 'editor', locale}` | |
 | frame → parent | `projectChanged` | none. Sent 800 ms after the last change; never caused by `loadProject` | |
 | frame → parent | `blocksSnapshot` | `{targets: [{name, isStage, variables}], blocks: [{id, target, opcode, parent, next, topLevel, inputs, fields, substack, substack2}], ranGreenFlag}` after each load, with each `projectChanged`, and when the green flag is first pressed after a load | |
+
+### Challenge view (optional, editor v2 only)
+
+After `ready`, send the view on **each** challenge load, including local/server drafts and
+restores. Omit it for standalone files. Do not wrap `payload`: an older v2 frame ignores
+`view` and still opens the project; an older parent gets the default target and full toolbox.
+There is no new handshake, event, storage or player option.
+
+```js
+// sb3 is an ArrayBuffer; frameOrigin is the exact origin of the editor.
+iframe.contentWindow.postMessage({
+    ns: 'marklabs-blocks', v: 2, type: 'loadProject', id: 'p1', payload: sb3,
+    view: {
+        initialTarget: {kind: 'stage'},
+        tray: {
+            stage: {blocks: ['event_whenflagclicked', 'looks_switchbackdropto', 'looks_nextbackdrop', 'control_wait']},
+            sprite: {blocks: ['event_whenflagclicked', 'motion_movesteps', 'looks_show', 'looks_hide', 'control_wait']}
+        },
+        showAllToggle: 'afterFirstRun'
+    }
+}, frameOrigin, [sb3]);
+```
+
+- All three `view` keys are optional. Objects must be nonempty, plain and have only the
+  documented keys. Unknown request keys or malformed views (including a `view` outside v2
+  `loadProject`) return `error {code: 'bad_message', message}` with the valid request ID
+  before applying any project or tray change. The ZIP signature, 20 MiB limit, origin,
+  source and ID checks still apply. Never send markup, URLs, code, answers or grading rules.
+- `initialTarget`: `{kind: 'stage'}` or `{kind: 'sprite', name: 'Mi'}`. Names are 1–100
+  characters, not blank, with no controls or markup, URL or script delimiters
+  (`< > : / \` and backtick, braces, parentheses, semicolon, equals). The VM selects
+  once immediately after loading, even on draft reopen. Exact, case-sensitive names match
+  original sprites only. No unique match means Scratch's default. Children can switch freely.
+- `tray.stage` and `tray.sprite` (shared by all sprites) are independently optional; a missing
+  tray shows everything. Each specifies `blocks`, `categories` or both (union, in Scratch order).
+  `blocks` is 1–32 distinct static toolbox opcodes from `STATIC_BLOCKS` in
+  [src/bridge.js](src/bridge.js), not shadows, arbitrary VM opcodes or extension blocks.
+  `categories` is 1–9 distinct IDs: `motion`, `looks`, `sound`, `events`, `control`, `sensing`,
+  `operators`, `variables`, `myBlocks`. The last two are dynamic and available only in full.
+- `showAllToggle`: `never` (default), `always`, or Learn's `afterFirstRun`. The last reveals
+  **Hiện tất cả khối / Thu gọn** on the first VM `PROJECT_START` (including parent `start`),
+  not on individual script clicks. It stays available on configured targets until the next
+  `loadProject`, which starts collapsed again. The setting is not saved in the `.sb3`.
+
+This is a visual aid, not an execution or grading restriction. Existing scripts, hidden
+opcodes, undo and the exported project are not filtered. Opening the extension library
+restores the full toolbox before Scratch selects a category, including an already loaded one.
+The allowlist in [src/policy.js](src/policy.js) still applies.
+
+[src/tray.js](src/tray.js) intercepts `scratch-gui/toolbox/UPDATE_TOOLBOX` before render.
+Scratch 15.4.0 supplies fresh `toolboxXML` for target/locale changes, `EXTENSION_ADDED` and
+`BLOCKSINFO_UPDATE`. Only GUI-generated XML is parsed. The last result is cached by XML,
+target kind and tray. Errors or an empty result use the original. Toggling replays the latest
+original through Redux without `refreshWorkspace()`. Recheck this internal action and the
+real flyout tests in [e2e/editor.spec.js](e2e/editor.spec.js) on GUI upgrades.
+
+### Editor snapshot
 
 `blocksSnapshot` ([src/snapshot.js](src/snapshot.js)) is Learn's one canonical shape (the zod
 `blocksSnapshotSchema` in `packages/contracts/src/blocks-bridge.ts`; `isValidSnapshot` in
@@ -168,7 +226,7 @@ and `serve`. Dev builds also expose `window.__mlbEditor = {vm, store}` inside th
 export PATH=$HOME/.local/node/bin:$PATH        # Node >= 22.12
 npm ci --cache ./.npm-cache
 npm run fetch-gui      # npm pack 15.4.0 -> vendor/, verify sha512, extract dist/ without .map, drop tutorial images
-npm test               # Vitest: bridge v1/v2, snapshot shape and size bound, origin checks, headers, limits, zip
+npm test               # Vitest: bridge v1/v2, target and tray, snapshots, origin checks, headers, limits, zip
 npm run build          # production dist/ (+ size report)
 npm run build:dev      # dist/ + host-test.html + fixtures/test.sb3, allows http://localhost:5173
 npx playwright install chromium && npm run test:e2e
@@ -180,7 +238,7 @@ open `http://localhost:5173/host-test.html`.
 
 **Size budget** ([scripts/lib/limits.mjs](scripts/lib/limits.mjs), C8): the build fails unless
 every file is under 25 MiB and there are fewer than 20,000 files (Pages limits), and if the total
-is over 32 MiB. Today (player + editor): 227 files, 21.65 MiB.
+is over 32 MiB. Today (player + editor): 228 files, 21.68 MiB.
 The bundle is 16.5 MiB. Tutorial images (61 MiB), source maps, the library catalogs, the
 non-standalone build and the Face Sensing model are left out.
 

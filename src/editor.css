@@ -18,6 +18,8 @@ body {
 }
 
 #mlb-footer {
+    display: flex;
+    align-items: center;
     flex: 0 0 auto;
     padding: 3px 8px;
     font: 12px/16px system-ui, sans-serif;
@@ -25,13 +27,36 @@ body {
     background: #e9f1fc;
     border-top: 1px solid #d9e3f2;
     white-space: nowrap;
+}
+
+#mlb-notice {
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-#mlb-footer a {
+#mlb-footer a, #mlb-tray-toggle {
     color: #255fb8;
+    flex: none;
+}
+
+#mlb-footer a {
     margin-left: 4px;
+}
+
+#mlb-tray-toggle {
+    margin-right: 12px;
+    padding: 5px 12px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: bold;
+    background: white;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+#mlb-tray-toggle:hover {
+    text-decoration: underline;
 }
 
 /* Library entry points (ADR-21). Every "add" action menu (sprite, backdrop, costume, sound)

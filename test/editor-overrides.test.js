@@ -26,6 +26,14 @@ const upstreamSpriteIconSrc = () => {
     throw new Error('upstream sprite-library icon not found');
 };
 
+it('the pinned GUI still dispatches toolbox XML and supplies both dynamic categories', () => {
+    const bundle = upstreamBundle();
+    expect(bundle).toContain('scratch-gui/toolbox/UPDATE_TOOLBOX');
+    expect(bundle).toContain('toolbox.toolboxXML');
+    expect(bundle).toContain('custom="VARIABLE"');
+    expect(bundle).toContain('custom="PROCEDURE"');
+});
+
 describe('Vietnamese editor messages', () => {
     it('matches the pinned upstream vi message and locale reducer action', () => {
         expect(upstreamBundle()).toContain('"gui.gui.codeTab":"code"');

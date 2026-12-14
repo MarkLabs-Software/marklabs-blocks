@@ -10,6 +10,7 @@ import {
     BUILTIN_EXTENSIONS, EDITOR_LIBRARY_EXTENSIONS, isBlockedAction, updateEditorLocalesAction, watchUpstreamSpriteIcons
 } from './policy.js';
 import {blocksSnapshot} from './snapshot.js';
+import {createTray, selectInitialTarget} from './tray.js';
 
 const G = window.GUI;
 const V = EDITOR_BRIDGE_VERSION;
@@ -22,11 +23,15 @@ const SET_PROJECT_TITLE = 'projectTitle/SET_PROJECT_TITLE';
 const FOOTER = {
     vi: {
         notice: 'Tương thích Scratch 3. Dựa trên trình soạn thảo mã nguồn mở Scratch, không phải sản phẩm của Scratch Foundation',
-        source: 'Mã nguồn'
+        source: 'Mã nguồn',
+        showAll: 'Hiện tất cả khối',
+        collapse: 'Thu gọn'
     },
     en: {
         notice: 'Scratch 3 compatible. Based on the open source Scratch editor, not a product of the Scratch Foundation',
-        source: 'Source code'
+        source: 'Source code',
+        showAll: 'Show all blocks',
+        collapse: 'Show fewer blocks'
     }
 };
 
@@ -61,10 +66,18 @@ const reportBlocked = ({kind, origin}) =>
 window.addEventListener('mlb:blocked', e => reportBlocked(e.detail));
 for (const entry of window.__mlbBlocked || []) reportBlocked(entry);
 
+const toggle = document.getElementById('mlb-tray-toggle');
+const renderToggle = (visible, expanded) => {
+    toggle.hidden = !visible;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    const label = FOOTER[document.documentElement.lang][expanded ? 'collapse' : 'showAll'];
+    if (toggle.textContent !== label) toggle.textContent = label;
+};
 const applyLocale = locale => {
     document.documentElement.lang = locale;
     document.getElementById('mlb-notice').textContent = FOOTER[locale].notice;
     document.getElementById('mlb-source').textContent = FOOTER[locale].source;
+    renderToggle(!toggle.hidden, toggle.getAttribute('aria-expanded') === 'true');
 };
 const initialLocale = (() => {
     const q = new URLSearchParams(location.search).get('locale');
@@ -94,8 +107,9 @@ const gui = () => store.getState().scratchGui;
 
 // Drop library, tutorial, telemetry and Scratch Link actions before they reach the GUI.
 // react-redux reads store.dispatch when components connect, so this must run before render.
-const dispatch = store.dispatch;
-store.dispatch = action => (isBlockedAction(action) ? action : dispatch(action));
+const tray = createTray(store.dispatch, () => vm?.editingTarget, renderToggle);
+store.dispatch = action => (isBlockedAction(action) ? action : tray.dispatch(action));
+toggle.addEventListener('click', tray.toggle);
 
 // Scalar variables only (VM Variable.SCALAR_TYPE is ''), as in project.json `variables`: lists and broadcasts are not.
 const variableNames = t => Object.values(t.variables).filter(v => v && v.type === '').map(v => v.name);
@@ -134,6 +148,7 @@ const onReady = () => {
     vm.on('PROJECT_START', () => {
         if (loading || ranGreenFlag) return;
         ranGreenFlag = true;
+        tray.firstRun();
         sendSnapshot();
     });
     vm.on('PROJECT_RUN_START', () => send(msg('projectRunning', {running: true})));
@@ -184,10 +199,11 @@ G.createStandaloneRoot(state, app).render({
 const busy = () => Object.assign(new Error('a project is loading'), {code: 'busy'});
 
 const handlers = {
-    async loadProject (buf) {
+    async loadProject (buf, view) {
         if (loading || !gui().projectState.loadingState.startsWith('SHOWING_')) throw busy();
         loading = true;
         ranGreenFlag = false;
+        tray.reset(view);
         clearTimeout(changeTimer);
         changeTimer = null;
         vm.stopAll();
@@ -196,7 +212,11 @@ const handlers = {
         state.dispatch(G.openLoadingProject());
         try {
             await vm.loadProject(buf);
+            selectInitialTarget(vm, view?.initialTarget);
             await new Promise(resolve => setTimeout(resolve, LOAD_SETTLE_MS));
+        } catch (err) {
+            tray.reset();
+            throw err;
         } finally {
             state.dispatch(G.closeLoadingProject());
             clearTimeout(changeTimer);
@@ -240,7 +260,7 @@ window.addEventListener('message', async e => {
         reportError('bad_message', v.error, v.id);
         return;
     }
-    const {type, id, payload} = v.msg;
+    const {type, id, payload, view} = v.msg;
     if (type === 'ping') {
         if (ready) send(msg('ready', readyPayload(), id));
         else reportError('not_ready', 'editor is still starting', id);
@@ -252,7 +272,7 @@ window.addEventListener('message', async e => {
         return;
     }
     try {
-        const result = await handlers[type](payload);
+        const result = await handlers[type](payload, view);
         if (type === 'getProject') send(msg(reply, {ok: true, sb3: result}, id), [result]);
         else send(msg(reply, {ok: true}, id));
     } catch (err) {

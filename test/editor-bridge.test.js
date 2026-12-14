@@ -50,6 +50,80 @@ describe('bridge v2 requests (editor)', () => {
     });
 });
 
+describe('editor loadProject view', () => {
+    const view = {
+        initialTarget: {kind: 'stage'},
+        tray: {
+            stage: {blocks: ['looks_nextbackdrop', 'event_whenflagclicked'], categories: ['control']},
+            sprite: {categories: ['variables', 'myBlocks']}
+        },
+        showAllToggle: 'afterFirstRun'
+    };
+    const load = value => validateRequest({...req('loadProject', zipBuf()), view: value}, V);
+
+    it('keeps the old request, transferable and ready shape; view is optional and separate', () => {
+        const payload = zipBuf();
+        const old = req('loadProject', payload);
+        expect(validateRequest(old, V)).toStrictEqual({ok: true, msg: {type: 'loadProject', id: 'r1', payload}});
+        const next = validateRequest({...old, view}, V);
+        expect(next.msg.payload).toBe(payload);
+        expect(next.msg.view).toEqual(view);
+        expect(validateRequest(req('loadProject', {sb3: payload, view}), V).ok).toBe(false);
+        expect(ev('ready', {bridgeVersion: 2, mode: 'editor', locale: 'vi'})).toEqual({
+            ns: NS, v: 2, type: 'ready', payload: {bridgeVersion: 2, mode: 'editor', locale: 'vi'}
+        });
+    });
+    it('accepts independent options, partial trays and the protocol limits', () => {
+        for (const showAllToggle of ['always', 'afterFirstRun', 'never']) {
+            expect(load({showAllToggle}).ok).toBe(true);
+        }
+        expect(load({initialTarget: {kind: 'sprite', name: 'Ế'.repeat(100)}}).ok).toBe(true);
+        expect(load({tray: {sprite: {blocks: ['motion_movesteps']}}}).ok).toBe(true);
+        const categories = ['motion', 'looks', 'sound', 'events', 'control', 'sensing', 'operators', 'variables', 'myBlocks'];
+        expect(load({tray: {stage: {categories}}}).ok).toBe(true);
+    });
+    it('rejects extra keys, misplaced view, and invalid values even when the rest is valid', () => {
+        for (const data of [
+            {...req('loadProject', zipBuf()), view, xml: '<xml/>'},
+            {...req('loadProject', zipBuf(), 'p', BRIDGE_VERSION), view},
+            {...req('start'), view}, {...req('setLocale', 'vi'), view}, {...req('getProject'), view}
+        ]) expect(validateRequest(data, data.v)).toMatchObject({ok: false, id: data.id});
+        for (const invalid of [
+            null, undefined, [], {}, 'stage', new Date(), {...view, extra: true},
+            {...view, showAllToggle: true}, {showAllToggle: 'later'}, {showAllToggle: undefined},
+            {initialTarget: {kind: 'stage', name: 'Stage'}}, {initialTarget: {kind: 'sprite'}},
+            {initialTarget: {kind: 'other'}}, {initialTarget: {kind: 'sprite', name: 'Mi', id: '1'}},
+            {tray: {}}, {tray: {stage: {}}}, {tray: {sprite: null}}, {tray: {...view.tray, other: {}}},
+            {tray: {stage: {...view.tray.stage, ['__proto__']: {}}}},
+            {tray: {stage: {...view.tray.stage, xml: '<xml/>'}}}
+        ]) expect(load(invalid)).toMatchObject({ok: false, id: 'r1'});
+    });
+    it('requires a bounded, nonblank plain-text sprite name', () => {
+        for (const name of [
+            1, '', '   ', 'x'.repeat(101), 'Mi\n', 'a\u0000', 'a\u0085', 'a\u2029',
+            '<xml/>', '<b>Mi</b>', 'https://example.org', 'javascript:alert(1)', 'alert(1)'
+        ]) expect(load({initialTarget: {kind: 'sprite', name}}).ok).toBe(false);
+    });
+    it('accepts only dense, unique lists of known static blocks and whole categories', () => {
+        const blocks = `motion_movesteps motion_turnright motion_turnleft motion_goto motion_gotoxy
+            motion_glideto motion_glidesecstoxy motion_pointindirection motion_pointtowards motion_changexby
+            motion_setx motion_changeyby motion_sety motion_ifonedgebounce motion_setrotationstyle
+            motion_xposition motion_yposition motion_direction looks_say looks_show looks_hide looks_size
+            looks_nextcostume looks_nextbackdrop looks_think sound_play event_broadcast control_stop
+            operator_join sensing_answer event_whenflagclicked control_wait`.split(/\s+/);
+        expect(blocks).toHaveLength(32);
+        expect(load({tray: {sprite: {blocks}}}).ok).toBe(true);
+        for (const stage of [
+            {blocks: [...blocks, 'control_if']}, {blocks: []}, {blocks: 'control_wait'},
+            {blocks: ['control_wait', 'control_wait']}, {blocks: Array(1)}, {blocks: ['motion_fake']},
+            {blocks: ['procedures_call']}, {blocks: ['data_variable']}, {blocks: ['math_number']},
+            {blocks: ['pen_clear']}, {blocks: ['<block/>']}, {blocks: ['__proto__']},
+            {categories: []}, {categories: ['events', 'events']}, {categories: ['VARIABLE']},
+            {categories: ['pen']}, {categories: [1]}, {categories: ['motion'], blocks: undefined}
+        ]) expect(load({tray: {stage}})).toMatchObject({ok: false, id: 'r1'});
+    });
+});
+
 describe('bridge v2 events (editor)', () => {
     const snap = {
         targets: [{name: 'Stage', isStage: true, variables: []}, {name: 'Mi', isStage: false, variables: ['điểm']}],
